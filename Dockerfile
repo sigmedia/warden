@@ -28,8 +28,8 @@ RUN test -n "$USER" || { echo "ERROR: USER build arg is required"; exit 1; } && 
     existing=$(getent passwd $UID | cut -d: -f1 || true) && \
     if [ -n "$existing" ] && [ "$existing" != "$USER" ]; then userdel "$existing"; fi && \
     useradd -m -s /bin/bash -u $UID $USER && \
-    mkdir -p /home/$USER/.claude /home/$USER/.local/bin /home/$USER/.config && \
-    chown $USER:$USER /home/$USER/.claude /home/$USER/.local /home/$USER/.local/bin /home/$USER/.config
+    mkdir -p /home/$USER/.claude /home/$USER/.gemini /home/$USER/.local/bin /home/$USER/.config && \
+    chown $USER:$USER /home/$USER/.claude /home/$USER/.gemini /home/$USER/.local /home/$USER/.local/bin /home/$USER/.config
 
 COPY extra-build.sh /tmp/extra-build.sh
 RUN bash /tmp/extra-build.sh && rm /tmp/extra-build.sh
@@ -52,5 +52,11 @@ ARG OPENCODE_VERSION=1
 RUN curl -fsSL https://opencode.ai/v2/install | bash -s -- --no-modify-path && \
     mv "$HOME/.opencode/bin/opencode" "$HOME/.local/bin/opencode" && \
     opencode --version
+
+# Antigravity CLI: a single binary in ~/.local/bin. Updates itself while running, but
+# the container is removed on exit, so 'warden build' is what keeps it current.
+ARG AGY_VERSION=1
+RUN curl -fsSL https://antigravity.google/cli/install.sh | bash && \
+    agy --version
 
 CMD ["claude"]

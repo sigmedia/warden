@@ -1,7 +1,8 @@
 # claude-docker — `warden`
 
-`warden` runs [Claude Code](https://claude.ai), [Codex](https://developers.openai.com/codex)
-and [OpenCode](https://opencode.ai/v2/docs/) in a Docker container. The agent sees the
+`warden` runs [Claude Code](https://claude.ai), [Codex](https://developers.openai.com/codex),
+[OpenCode](https://opencode.ai/v2/docs/) and the
+[Antigravity CLI](https://antigravity.google/) (`agy`) in a Docker container. The agent sees the
 current project and your host toolchain (`/usr`, read-only), and nothing else from your
 home directory except its own config.
 
@@ -21,6 +22,7 @@ warden claude
 warden claude [args]      # Claude Code, e.g. warden claude --resume
 warden codex [args]       # Codex
 warden opencode [args]    # OpenCode
+warden agy [args]         # Antigravity CLI
 warden bash               # shell in the container, all agents available
 warden npx [args]
 warden build [--full]     # update agents; --full rebuilds without cache
@@ -109,10 +111,16 @@ Each agent only gets its own config and logins:
 | claude | `~/.claude`, `~/.claude.json`, `~/.config/ccstatusline` |
 | codex | `~/.codex` |
 | opencode | `~/.config/opencode`; data, cache and state in `~/.local/share/opencode-docker` etc. |
+| agy | `~/.gemini/antigravity-cli`, `~/.gemini/config`; `~/.gemini/GEMINI.md` read-only |
 | bash, npx | all of the above |
 
 OpenCode shares your host config but keeps its own sessions and logins, so connect
 providers once inside the container.
+
+agy gets only its own parts of `~/.gemini`, not the Antigravity IDE's or Gemini CLI's
+data and logins. `~/.gemini/config` holds agy's projects and the MCP config it shares
+with the host IDE, so an agent could add an MCP server that the IDE then runs on the
+host. The global `GEMINI.md` is read-only.
 
 ### Other folders
 
@@ -146,6 +154,7 @@ Options go before the tool. `warden build` takes its own.
 | `--gpu` | off | pass NVIDIA and `/dev/dri` devices; always runs with runc |
 | `--uv`, `--no-uv` | on if installed | mount host uv, its Pythons and cache |
 | `--mount PATH[:rw]` | | mount another folder, read-only unless `:rw`; repeatable |
+| `--code-mode`, `--no-code-mode` | off | set `CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=1` for Claude ([Code Mode](https://code.claude.com/docs/en/code-mode), experimental) |
 | `--links`, `--no-links` | on | mount targets of top-level project symlinks |
 | `build --full` | | rebuild without cache |
 | `build --base-image IMAGE` | your distro | must match host `/usr` |
@@ -212,6 +221,9 @@ If something fails:
 
 - **Codex**: use `warden codex login --device-auth`. The browser flow can't reach the
   container's localhost.
+- **Antigravity CLI**: agy keeps its login in the system keyring, which the container
+  doesn't have. If the login doesn't stick, use an API key:
+  `warden --docker-args '-e GEMINI_API_KEY' agy`.
 - **OpenCode**: `/connect`, then `/models`. Or pass API keys with `--docker-args '-e ANTHROPIC_API_KEY'`.
 - The container's `localhost` is not your host's, so local Ollama or MCP servers need
   explicit networking.

@@ -1,6 +1,6 @@
 #!/bin/bash
 # warden: run coding agents from Docker in the current working directory
-#   warden [options] claude|codex|opencode|bash|npx [args...]
+#   warden [options] claude|codex|opencode|agy|bash|npx [args...]
 #   warden [--context NAME] build [--full] [--base-image IMAGE]
 
 set -e
@@ -17,11 +17,12 @@ DEFAULT_RUNTIME=runc       # --runtime: runc | runsc (gVisor)
 DEFAULT_WORK_ROOT=""       # --work-root: empty allows any folder
 DEFAULT_GPU=""             # --gpu: set to 1 to always pass GPU devices
 DEFAULT_UV=1               # --uv / --no-uv: mount host uv (skipped if not installed)
+DEFAULT_CODE_MODE=""       # --code-mode / --no-code-mode: set to 1 to turn on Claude Code Mode (experimental)
 DEFAULT_LINKS=1            # --links / --no-links: mount targets of top-level project symlinks
 DEFAULT_MOUNTS=()          # --mount: always mounted, e.g. ("$HOME/work/shared" "$HOME/data:rw")
 
 usage() {
-  echo "Usage: warden [options] <claude|codex|opencode|bash|npx> [args...]"
+  echo "Usage: warden [options] <claude|codex|opencode|agy|bash|npx> [args...]"
   echo "       warden [--context NAME] build [--full] [--base-image IMAGE]"
 }
 
@@ -35,6 +36,8 @@ Tools (each mounts only its own config and logins):
   claude      Claude Code      ~/.claude, ~/.claude.json, ~/.config/ccstatusline
   codex       OpenAI Codex     ~/.codex
   opencode    OpenCode         ~/.config/opencode, plus container-only data
+  agy         Antigravity CLI  ~/.gemini/antigravity-cli, ~/.gemini/config;
+                               ~/.gemini/GEMINI.md read-only
   bash        shell            all of the above, to switch agents inside
   npx         npx              all of the above
 Every run also mounts the project (rw), ~/.agents (rw) and /usr (ro).
@@ -54,6 +57,8 @@ Options:
                               ~/.cache/uv, ~/.config/uv (ro) (default: on if installed)
   --mount PATH[:rw]           also mount PATH at the same path, read-only unless :rw
                               (repeatable)
+  --code-mode, --no-code-mode turn on Claude Code Mode (experimental): Claude runs tool
+                              calls from JavaScript (default: ${DEFAULT_CODE_MODE:+on}${DEFAULT_CODE_MODE:-off})
   --links, --no-links         mount the targets of symlinks at the top of the project
                               that point outside it, read-write (default: on)
 
@@ -62,6 +67,7 @@ Examples:
   warden --runtime runsc claude      run inside gVisor
   warden codex login --device-auth
   warden opencode run "explain this project"
+  warden --docker-args '-e GEMINI_API_KEY' agy
   warden --docker-args '-p 8080:8080' bash
   warden --mount ../libfoo --mount ~/data:rw claude
   warden build --full          rebuild without cache
@@ -81,7 +87,7 @@ set_opt() {
 }
 
 DOCKER_CONTEXT="$DEFAULT_CONTEXT" DOCKER_RUNTIME="$DEFAULT_RUNTIME" WORK_ROOT="$DEFAULT_WORK_ROOT"
-GPU="$DEFAULT_GPU" UV="$DEFAULT_UV" LINKS="$DEFAULT_LINKS" RUNTIME_SET=""
+GPU="$DEFAULT_GPU" UV="$DEFAULT_UV" LINKS="$DEFAULT_LINKS" CODE_MODE="$DEFAULT_CODE_MODE" RUNTIME_SET=""
 MOUNTS=("${DEFAULT_MOUNTS[@]}")
 DOCKER_ARGS="${CLAUDE_DOCKER_EXTRA_ARGS:-}"
 while [[ $# -gt 0 ]]; do
@@ -91,6 +97,8 @@ while [[ $# -gt 0 ]]; do
     --gpu) GPU=1; shift ;;
     --uv) UV=required; shift ;;
     --no-uv) UV=""; shift ;;
+    --code-mode) CODE_MODE=1; shift ;;
+    --no-code-mode) CODE_MODE=""; shift ;;
     --links) LINKS=1; shift ;;
     --no-links) LINKS=""; shift ;;
     --) shift; break ;;
@@ -103,7 +111,7 @@ done
 TOOL="${1:-}"
 [[ $# -eq 0 ]] || shift
 case "$TOOL" in
-  claude|codex|opencode) CMD=(); set -- "$TOOL" "$@" ;;
+  claude|codex|opencode|agy) CMD=(); set -- "$TOOL" "$@" ;;
   bash|npx) CMD=(--entrypoint "$TOOL") ;;
   build) WARDEN_DOCKER_CONTEXT="$DOCKER_CONTEXT" exec "$SCRIPT_DIR/warden-build" "$@" ;;
   -h|--help|help) help; exit 0 ;;
@@ -152,6 +160,7 @@ if uses claude; then
     -v "$HOME/.claude.json:$HOME/.claude.json"
     -v "$HOME/.config/ccstatusline:$HOME/.config/ccstatusline"
   )
+  [[ -z $CODE_MODE ]] || AGENT_ARGS+=(-e CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=1)
 fi
 if uses codex; then
   mkdir -p "$HOME/.codex"
@@ -168,6 +177,19 @@ if uses opencode; then
     mkdir -p "$source"
     AGENT_ARGS+=(-e "$name=$directory" -v "$source:$target")
   done
+fi
+if uses agy; then
+  # Not all of ~/.gemini: the rest belongs to the Antigravity IDE and Gemini CLI
+  # (their logins, browser profile). agy keeps its projects in config/, which also
+  # holds the MCP config shared with the host IDE.
+  mkdir -p "$HOME/.gemini/antigravity-cli" "$HOME/.gemini/config"
+  AGENT_ARGS+=(
+    -v "$HOME/.gemini/antigravity-cli:$HOME/.gemini/antigravity-cli"
+    -v "$HOME/.gemini/config:$HOME/.gemini/config"
+  )
+  if [[ -f $HOME/.gemini/GEMINI.md ]]; then
+    AGENT_ARGS+=(-v "$HOME/.gemini/GEMINI.md:$HOME/.gemini/GEMINI.md:ro")
+  fi
 fi
 
 # D-Bus: expose only desktop notifications from the host session bus, through a

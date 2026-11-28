@@ -43,7 +43,7 @@ if [[ -n $FULL ]]; then
   BUILD_ARGS+=(--no-cache)
 else
   VERSION="$(date +%s)"
-  BUILD_ARGS+=(--build-arg "CLAUDE_VERSION=$VERSION" --build-arg "CODEX_VERSION=$VERSION" --build-arg "OPENCODE_VERSION=$VERSION")
+  BUILD_ARGS+=(--build-arg "CLAUDE_VERSION=$VERSION" --build-arg "CODEX_VERSION=$VERSION" --build-arg "OPENCODE_VERSION=$VERSION" --build-arg "AGY_VERSION=$VERSION")
 fi
 docker --context "$DOCKER_CONTEXT" build "${BUILD_ARGS[@]}" -t claude-docker "$SCRIPT_DIR"
 exit
