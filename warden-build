@@ -35,7 +35,16 @@ if [[ -z $BASE_IMAGE ]]; then
     BASE_IMAGE="$ID:${VERSION_CODENAME:-$VERSION_ID}"
   fi
 fi
-BUILD_ARGS=(--build-arg "USER=$(whoami)" --build-arg "UID=$(id -u)" --build-arg "BASE_IMAGE=$BASE_IMAGE")
+
+# Rootless Docker maps only container UIDs 1..65536 (from /etc/subuid), so a larger
+# host UID (e.g. from AD/LDAP) cannot own files in the image. warden runs as container
+# root there anyway, so any mapped UID works for the image user.
+BUILD_UID="${WARDEN_BUILD_UID:-$(id -u)}"
+if [[ -z ${WARDEN_BUILD_UID:-} && $BUILD_UID -gt 65535 ]] &&
+   [[ "$(docker --context "$DOCKER_CONTEXT" info --format '{{json .SecurityOptions}}')" == *rootless* ]]; then
+  BUILD_UID=1000
+fi
+BUILD_ARGS=(--build-arg "USER=$(whoami)" --build-arg "UID=$BUILD_UID" --build-arg "BASE_IMAGE=$BASE_IMAGE")
 
 [[ -f "$SCRIPT_DIR/extra-build.sh" ]] || printf '#!/bin/bash\n' > "$SCRIPT_DIR/extra-build.sh"
 
